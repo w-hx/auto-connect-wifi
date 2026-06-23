@@ -4,10 +4,12 @@
 -- ==============================================
 
 -- --------------------------
--- 配置区域
+-- 加载配置
 -- --------------------------
-local preferredSSID = "AQM-AL00"
-local password = "YOUR_PASSWORD_HERE" -- 如果系统已经记住了密码，这里可以留空
+local configPath = hs.spoons.scriptPath() .. "config.lua"
+local config = dofile(configPath)
+local preferredSSID = config.preferredSSID
+local password = config.password
 
 -- --------------------------
 -- 内部变量（不要修改）
@@ -16,6 +18,7 @@ local connecting = false
 local last_failed_time = 0
 local FAILURE_BACKOFF = 30 -- 连接失败后30秒内不再重试
 local wifiTimer = nil -- 全局定时器变量
+local caffeinateWatcher = nil -- 保存 caffeinate watcher 引用
 
 -- --------------------------
 -- 核心函数
@@ -56,13 +59,11 @@ local function tryConnect()
     
     -- 检查目标热点是否存在
     local found = false
-    print("[Wi-Fi] 找到的热点列表：")
     
     -- 检查 networks 的结构并查找目标热点
     if type(networks) == "table" then
         -- 尝试多种遍历方式
         for k, v in pairs(networks) do
-            print("[Wi-Fi]  键: " .. tostring(k) .. ", 值: " .. hs.inspect(v))
             if k == preferredSSID then
                 found = true
                 print("[Wi-Fi]  ✓ 通过键找到目标热点")
