@@ -1,10 +1,9 @@
 -- ==============================================
--- 极简热点自动连接脚本 - 永不停止版
--- 修复了垃圾回收、异常崩溃、系统休眠等所有问题
+-- Minimal hotspot auto-connect script - Unlock trigger, manual trigger
 -- ==============================================
 
 -- --------------------------
--- 加载配置
+-- Load configuration
 -- --------------------------
 local configPath = hs.spoons.scriptPath() .. "config.lua"
 local config = dofile(configPath)
@@ -12,125 +11,84 @@ local preferredSSID = config.preferredSSID
 local password = config.password
 
 -- --------------------------
--- 内部变量（不要修改）
--- --------------------------
-local connecting = false
-local last_failed_time = 0
-local FAILURE_BACKOFF = 30 -- 连接失败后30秒内不再重试
-local wifiTimer = nil -- 全局定时器变量
-local caffeinateWatcher = nil -- 保存 caffeinate watcher 引用
-
--- --------------------------
--- 核心函数
+-- Core functions
 -- --------------------------
 local function tryConnect()
-    print("[Wi-Fi] tryConnect() 被调用")
-    
-    -- 正在连接中，直接返回
-    if connecting then 
-        print("[Wi-Fi] 跳过：正在连接中")
-        return 
-    end
-    
-    -- 上次连接失败还在冷却期，直接返回
-    if os.time() - last_failed_time < FAILURE_BACKOFF then 
-        print("[Wi-Fi] 跳过：在冷却期内")
-        return 
-    end
-    
+    print("[Wi-Fi] tryConnect() called")
+    hs.alert.show("⛏️ Working on it...")
+        
     local currentSSID = hs.wifi.currentNetwork()
-    print("[Wi-Fi] 当前连接的网络：" .. (currentSSID or "无"))
+    print("[Wi-Fi] Current network: " .. (currentSSID or "None"))
     
-    -- 当前已经连接到目标热点，直接返回
+    -- Already connected to target hotspot, return immediately
     if currentSSID == preferredSSID then 
-        print("[Wi-Fi] 跳过：已连接到目标热点")
+        print("[Wi-Fi] Skipping: already connected to target hotspot")
+        hs.alert.show("✅ Already connected to target hotspot")
         return 
     end
     
-    -- 扫描网络
-    print("[Wi-Fi] 开始扫描网络...")
+    -- Scan networks
+    print("[Wi-Fi] Starting network scan...")
     local networks = hs.wifi.availableNetworks()
     
-    -- 热点不存在，直接返回
+    -- No networks found, return immediately
     if not networks then
-        print("[Wi-Fi] 跳过：扫描结果为空")
+        print("[Wi-Fi] Skipping: scan result is empty")
+        hs.alert.show("❓ No Wi-Fi signals found nearby")
         return
     end
     
-    -- 检查目标热点是否存在
+    -- Check if target hotspot exists
     local found = false
     
-    -- 检查 networks 的结构并查找目标热点
+    -- Check networks structure and find target hotspot
     if type(networks) == "table" then
-        -- 尝试多种遍历方式
+        -- Try multiple traversal methods
         for k, v in pairs(networks) do
             if k == preferredSSID then
                 found = true
-                print("[Wi-Fi]  ✓ 通过键找到目标热点")
+                print("[Wi-Fi]  ✓ Found target hotspot by key")
             elseif type(v) == "table" and v.ssid == preferredSSID then
                 found = true
-                print("[Wi-Fi]  ✓ 通过值.ssid找到目标热点")
+                print("[Wi-Fi]  ✓ Found target hotspot by value.ssid")
             elseif type(v) == "string" and v == preferredSSID then
                 found = true
-                print("[Wi-Fi]  ✓ 通过值找到目标热点")
+                print("[Wi-Fi]  ✓ Found target hotspot by value")
             end
         end
     end
     
     if not found then 
-        print("[Wi-Fi] 跳过：未找到目标热点 " .. preferredSSID)
+        print("[Wi-Fi] Skipping: target hotspot " .. preferredSSID .. " not found")
+        hs.alert.show("❓ Did you turn on your hotspot?")
         return 
     end
     
-    -- 开始连接
-    connecting = true
-    print("[Wi-Fi] 检测到目标热点 " .. preferredSSID .. "，正在连接...")
-    
+    -- Start connecting
+    print("[Wi-Fi] Target hotspot " .. preferredSSID .. " detected, connecting...")
     hs.wifi.associate(preferredSSID, password)
-    
-    connecting = false
-    
     local newSSID = hs.wifi.currentNetwork()
     if newSSID == preferredSSID then
-        print("[Wi-Fi] 连接成功！")
-        hs.alert.show("✅ 已连接到手机热点")
+        print("[Wi-Fi] Connection successful!")
+        hs.alert.show("✅ Connected to target hotspot")
     else
-        print("[Wi-Fi] 连接失败，当前网络：" .. (newSSID or "无"))
-        print("[Wi-Fi] " .. FAILURE_BACKOFF .. "秒后重试")
-        last_failed_time = os.time()
+        print("[Wi-Fi] Connection failed, current network: " .. (newSSID or "None"))
+        hs.alert.show("❌ Failed to connect to target hotspot")
     end
 end
-
 -- --------------------------
--- 启动定时器（带错误保护）
+-- Try connecting to hotspot after screen unlock
 -- --------------------------
-local function startTimer()
-    if wifiTimer then
-        wifiTimer:stop()
-    end
-    wifiTimer = hs.timer.doEvery(20, function()
-        -- 用pcall捕获所有异常，确保定时器不会停止
-        local success, err = pcall(tryConnect)
-        if not success then
-            print("[Wi-Fi] 执行出错: " .. err)
-        end
-    end)
-end
-
--- --------------------------
--- 系统唤醒后重启定时器
--- --------------------------
-hs.caffeinate.watcher.new(function(event)
+caffeinateWatcher = hs.caffeinate.watcher.new(function(event)
     if event == hs.caffeinate.watcher.screensDidUnlock then
-        print("[Wi-Fi] 屏幕解锁，重启定时器")
-        startTimer()
+        print("[Wi-Fi] Screen unlocked, trying to connect to hotspot")
         tryConnect()
     end
-end):start()
+end)
+caffeinateWatcher:start()
 
+hs.hotkey.bind({"cmd", "alt", "ctrl"}, "W", tryConnect)
 -- --------------------------
--- 启动
+-- Startup
 -- --------------------------
-startTimer()
-
-print("[Wi-Fi] 热点自动连接脚本已启动")
+print("[Wi-Fi] Hotspot auto-connect script started")

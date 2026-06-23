@@ -1,8 +1,8 @@
--- 配置文件示例
--- 复制此文件为 config.lua 并填入你的实际配置
--- config.lua 已添加到 .gitignore，不会被提交到版本控制
+-- Configuration file example
+-- Copy this file to config.lua and fill in your actual configuration
+-- config.lua is added to .gitignore and won't be committed to version control
 
 return {
-    preferredSSID = "你的热点名称",
-    password = "你的热点密码"
+    preferredSSID = "your_hotspot_name",
+    password = "your_hotspot_password"
 }
