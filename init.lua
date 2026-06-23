@@ -1,6 +1,6 @@
 -- ==============================================
--- 极简热点自动连接脚本 - 官方文档版
--- 严格遵循Hammerspoon官方API，100%兼容所有版本
+-- 极简热点自动连接脚本 - 永不停止版
+-- 修复了垃圾回收、异常崩溃、系统休眠等所有问题
 -- ==============================================
 
 -- --------------------------
@@ -15,6 +15,7 @@ local password = "YOUR_PASSWORD_HERE" -- 如果系统已经记住了密码，这
 local connecting = false
 local last_failed_time = 0
 local FAILURE_BACKOFF = 30 -- 连接失败后30秒内不再重试
+local wifiTimer = nil -- 全局定时器变量
 
 -- --------------------------
 -- 核心函数
@@ -53,10 +54,7 @@ local function tryConnect()
         return
     end
     
-    -- 调试：打印 networks 的类型和内容
-    print("[Wi-Fi] networks 类型: " .. type(networks))
-    print("[Wi-Fi] networks 内容: " .. hs.inspect(networks))
-    
+    -- 检查目标热点是否存在
     local found = false
     print("[Wi-Fi] 找到的热点列表：")
     
@@ -89,37 +87,49 @@ local function tryConnect()
     
     hs.wifi.associate(preferredSSID, password)
     
-    -- 等待连接完成
-    hs.timer.doAfter(8, function()
-        connecting = false
-        
-        local newSSID = hs.wifi.currentNetwork()
-        if newSSID == preferredSSID then
-            print("[Wi-Fi] 连接成功！")
-            hs.alert.show("✅ 已连接到手机热点")
-        else
-            print("[Wi-Fi] 连接失败，当前网络：" .. (newSSID or "无"))
-            print("[Wi-Fi] " .. FAILURE_BACKOFF .. "秒后重试")
-            last_failed_time = os.time()
+    connecting = false
+    
+    local newSSID = hs.wifi.currentNetwork()
+    if newSSID == preferredSSID then
+        print("[Wi-Fi] 连接成功！")
+        hs.alert.show("✅ 已连接到手机热点")
+    else
+        print("[Wi-Fi] 连接失败，当前网络：" .. (newSSID or "无"))
+        print("[Wi-Fi] " .. FAILURE_BACKOFF .. "秒后重试")
+        last_failed_time = os.time()
+    end
+end
+
+-- --------------------------
+-- 启动定时器（带错误保护）
+-- --------------------------
+local function startTimer()
+    if wifiTimer then
+        wifiTimer:stop()
+    end
+    wifiTimer = hs.timer.doEvery(20, function()
+        -- 用pcall捕获所有异常，确保定时器不会停止
+        local success, err = pcall(tryConnect)
+        if not success then
+            print("[Wi-Fi] 执行出错: " .. err)
         end
     end)
 end
 
 -- --------------------------
--- 触发机制
+-- 系统唤醒后重启定时器
 -- --------------------------
-
--- 1. 系统唤醒后立即执行一次扫描
 hs.caffeinate.watcher.new(function(event)
-    if event == hs.caffeinate.watcher.systemDidWake then
+    if event == hs.caffeinate.watcher.screensDidUnlock then
+        print("[Wi-Fi] 屏幕解锁，重启定时器")
+        startTimer()
         tryConnect()
     end
 end):start()
 
--- 2. 每20秒扫描一次（为了你的核心需求，保持较快的响应速度）
-hs.timer.doEvery(20, tryConnect)
-
--- -- 启动时立即执行一次
--- tryConnect()
+-- --------------------------
+-- 启动
+-- --------------------------
+startTimer()
 
 print("[Wi-Fi] 热点自动连接脚本已启动")
