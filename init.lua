@@ -9,13 +9,25 @@ local configPath = hs.spoons.scriptPath() .. "config.lua"
 local config = dofile(configPath)
 local preferredSSID = config.preferredSSID
 local password = config.password
-
+local connecting = false
 -- --------------------------
 -- Core functions
 -- --------------------------
 local function tryConnect()
     print("[Wi-Fi] tryConnect() called")
-    hs.alert.show("⛏️ Working on it...")
+    
+    -- Show alert with a longer duration
+    local workingAlert = hs.alert.show("⛏️ Working on it...", 10)
+    
+    -- Already connecting, return immediately
+    if connecting then 
+        print("[Wi-Fi] Skipping: connection already in progress")
+        if workingAlert then hs.alert.closeSpecific(workingAlert) end
+        hs.alert.show("⚠️ Chill, already connecting")
+        return 
+    end
+    
+    connecting = true
         
     local currentSSID = hs.wifi.currentNetwork()
     print("[Wi-Fi] Current network: " .. (currentSSID or "None"))
@@ -23,7 +35,9 @@ local function tryConnect()
     -- Already connected to target hotspot, return immediately
     if currentSSID == preferredSSID then 
         print("[Wi-Fi] Skipping: already connected to target hotspot")
+        if workingAlert then hs.alert.closeSpecific(workingAlert) end
         hs.alert.show("✅ Already connected to target hotspot")
+        connecting = false
         return 
     end
     
@@ -34,7 +48,9 @@ local function tryConnect()
     -- No networks found, return immediately
     if not networks then
         print("[Wi-Fi] Skipping: scan result is empty")
+        if workingAlert then hs.alert.closeSpecific(workingAlert) end
         hs.alert.show("❓ No Wi-Fi signals found nearby")
+        connecting = false
         return
     end
     
@@ -60,21 +76,33 @@ local function tryConnect()
     
     if not found then 
         print("[Wi-Fi] Skipping: target hotspot " .. preferredSSID .. " not found")
+        if workingAlert then hs.alert.closeSpecific(workingAlert) end
         hs.alert.show("❓ Did you turn on your hotspot?")
+        connecting = false
         return 
     end
     
     -- Start connecting
     print("[Wi-Fi] Target hotspot " .. preferredSSID .. " detected, connecting...")
-    hs.wifi.associate(preferredSSID, password)
-    local newSSID = hs.wifi.currentNetwork()
-    if newSSID == preferredSSID then
-        print("[Wi-Fi] Connection successful!")
-        hs.alert.show("✅ Connected to target hotspot")
-    else
-        print("[Wi-Fi] Connection failed, current network: " .. (newSSID or "None"))
-        hs.alert.show("❌ Failed to connect to target hotspot")
-    end
+    
+    -- Wait a tiny bit for alert to show before blocking call
+    hs.timer.doAfter(0.1, function()
+        local success = hs.wifi.associate(preferredSSID, password)
+        
+        -- Check result immediately since associate is blocking
+        hs.timer.doAfter(0.5, function()
+            local newSSID = hs.wifi.currentNetwork()
+            if workingAlert then hs.alert.closeSpecific(workingAlert) end
+            if newSSID == preferredSSID then
+                print("[Wi-Fi] Connection successful!")
+                hs.alert.show("✅ Connected to target hotspot")
+            else
+                print("[Wi-Fi] Connection failed, current network: " .. (newSSID or "None"))
+                hs.alert.show("❌ Failed to connect to target hotspot")
+            end
+            connecting = false
+        end)
+    end)
 end
 -- --------------------------
 -- Try connecting to hotspot after screen unlock
